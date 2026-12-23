@@ -51,10 +51,15 @@ textarea { min-height: 84px; resize: vertical; display: block; }
 .ends { display: flex; justify-content: space-between; color: var(--sub); font-size: 13px; margin-top: 6px; }
 
 .foods { list-style: none; padding: 0; margin: 0 0 10px; }
-.foods li { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); min-height: 48px; }
+.foods li { border-bottom: 1px solid var(--line); padding: 4px 0; }
+.food { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.food img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; flex: none; }
+.edit { margin: 6px 0; }
+.edit img { width: 100%; max-height: 320px; object-fit: contain; display: block; margin-bottom: 10px; }
+summary { text-decoration: underline; text-underline-offset: 3px; min-height: 44px; display: flex; align-items: center; color: var(--sub); font-size: 14px; cursor: pointer; margin-top: 4px; }
 .foods .meal { color: var(--sub); font-size: 14px; flex: none; }
 .foods .name { flex: 1; min-width: 0; }
-.foods button { border: 0; background: none; color: var(--sub); font-size: 14px; }
+.food button { border: 0; background: none; color: var(--sub); font-size: 14px; padding: 8px 6px; }
 .panel { background: var(--panel); border-radius: 12px; padding: 12px; }
 
 .thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }

@@ -33,6 +33,10 @@ test('자주 먹은 음식 순으로 정렬한다', () => {
   assert.deepEqual(r.map((x) => x.name), ['빵', '우유']);
 });
 
+test('이름 없는 음식 사진은 자주 먹은 음식에서 뺀다', () => {
+  assert.deepEqual(L.frequentFoods([{ date: '2026-01-01', foods: [{ name: '', tags: [], photo: 'a' }] }]), []);
+});
+
 test('잘못된 백업을 거부한다', () => {
   const ok = { app: 'atopy-log', version: 1, days: [L.emptyDay('2026-01-01')], photos: [] };
   assert.equal(L.validateBackup(ok), ok);

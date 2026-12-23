@@ -60,7 +60,7 @@ export function monthCells(year, month) {
 export function frequentFoods(days, limit = 6) {
   const m = new Map();
   for (const d of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
-    for (const f of d.foods) m.set(f.name, { name: f.name, tags: f.tags, n: (m.get(f.name)?.n ?? 0) + 1 });
+    for (const f of d.foods) if (f.name) m.set(f.name, { name: f.name, tags: f.tags, n: (m.get(f.name)?.n ?? 0) + 1 });
   }
   return [...m.values()].sort((a, b) => b.n - a.n).slice(0, limit);
 }
@@ -80,7 +80,8 @@ export function validateBackup(b) {
   const dayOk = (d) => d && isKey(d.date) && strings(d.care) && strings(d.factors) &&
     (d.itch === null || (Number.isInteger(d.itch) && d.itch >= 0 && d.itch <= 10)) &&
     (d.sleep === null || typeof d.sleep === 'string') && typeof d.memo === 'string' &&
-    Array.isArray(d.foods) && d.foods.every((f) => f && typeof f.name === 'string' && typeof f.meal === 'string' && strings(f.tags));
+    Array.isArray(d.foods) && d.foods.every((f) => f && typeof f.name === 'string' && typeof f.meal === 'string' && strings(f.tags) &&
+      (f.photo === undefined || typeof f.photo === 'string'));
   const photoOk = (p) => p && typeof p.id === 'string' && isKey(p.date) && typeof p.part === 'string' &&
     Number.isFinite(p.ts) && typeof p.data === 'string' && p.data.startsWith('data:image/');
   if (!Array.isArray(b.days) || !b.days.every(dayOk) || !Array.isArray(b.photos) || !b.photos.every(photoOk)) {

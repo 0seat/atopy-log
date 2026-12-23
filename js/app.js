@@ -6,6 +6,7 @@ const CARE = ['보습제', '스테로이드 연고', '비스테로이드 연고'
 const FACTORS = ['땀', '스트레스', '건조함', '새 세제/화장품', '먼지/동물', '감기 등 아픔'];
 const TAGS = ['유제품', '계란', '밀가루', '콩', '견과류', '해산물', '고기', '매운 음식', '술', '단 음식'];
 const MEALS = ['아침', '점심', '저녁', '간식'];
+const FOOD = '음식'; // 환부 사진과 구분하는 부위 값
 const PARTS = ['얼굴', '목', '왼팔', '오른팔', '왼손', '오른손', '몸통', '왼다리', '오른다리'];
 
 const view = document.getElementById('view');
@@ -86,12 +87,33 @@ async function recordView() {
   const save = () => (L.isEmptyDay(day) ? db.deleteDay(date) : db.putDay(structuredClone(day))).catch(fail('저장'));
   const go = (n) => { state.date = L.addDays(date, n); render(); };
 
+  const foodPhotos = new Map(photos.filter((p) => p.part === FOOD).map((p) => [p.id, p]));
   const foodList = h('ul', { className: 'foods' });
-  const drawFoods = () => foodList.replaceChildren(...day.foods.map((f, i) => h('li', {},
-    h('span', { className: 'meal' }, f.meal),
-    h('span', { className: 'name' }, f.name, f.tags.length ? h('span', { className: 'sub' }, ` ${f.tags.join(', ')}`) : null),
-    h('button', { type: 'button', 'aria-label': `${f.name} 삭제`, onclick: () => { day.foods.splice(i, 1); drawFoods(); save(); } }, '삭제'),
-  )));
+  let editing = null;
+  const removeFood = async (f) => {
+    if (f.photo && !confirm('이 음식 기록과 사진을 삭제할까요? 되돌릴 수 없습니다.')) return;
+    day.foods.splice(day.foods.indexOf(f), 1);
+    drawFoods();
+    await save();
+    if (f.photo) await db.deletePhoto(f.photo).catch(fail('사진 삭제'));
+  };
+  const foodItem = (f) => {
+    const photo = foodPhotos.get(f.photo);
+    const title = f.name || '이름 없음';
+    const open = editing === f;
+    return h('li', {},
+      h('div', { className: 'food' },
+        photo ? h('img', { src: photoUrl(photo), alt: `${title} 사진` }) : null,
+        h('span', { className: 'meal' }, f.meal),
+        h('span', { className: 'name' }, title, f.tags.length ? h('span', { className: 'sub' }, ` ${f.tags.join(', ')}`) : null),
+        h('button', { type: 'button', 'aria-label': `${title} ${open ? '수정 닫기' : '수정'}`, onclick: () => { editing = open ? null : f; drawFoods(); } }, open ? '닫기' : '수정'),
+        h('button', { type: 'button', 'aria-label': `${title} 삭제`, onclick: () => removeFood(f) }, '삭제')),
+      open ? h('div', { className: 'panel edit' },
+        photo ? h('img', { src: photoUrl(photo), alt: '' }) : null,
+        h('input', { type: 'text', value: f.name, placeholder: '음식 이름 (선택)', 'aria-label': '음식 이름', maxLength: 60, oninput: (e) => { f.name = e.target.value.trim(); save(); } }),
+        multi(TAGS, f.tags, save)) : null);
+  };
+  const drawFoods = () => foodList.replaceChildren(...day.foods.map(foodItem));
   drawFoods();
 
   const meal = h('select', { 'aria-label': '끼니' }, MEALS.map((m) => h('option', {}, m)));
@@ -100,17 +122,54 @@ async function recordView() {
   const draftTags = [];
   let tagBox = multi(TAGS, draftTags);
   const addFood = (n, tags) => { day.foods.push({ meal: meal.value, name: n, tags: [...tags] }); drawFoods(); save(); };
-  const submitFood = () => {
-    const n = name.value.trim() || draftTags.join(', ');
-    if (!n) { name.focus(); return; }
-    addFood(n, draftTags);
-    name.value = '';
+  const resetTags = () => {
     draftTags.length = 0;
     const fresh = multi(TAGS, draftTags);
     tagBox.replaceWith(fresh);
     tagBox = fresh;
   };
+  const submitFood = () => {
+    const n = name.value.trim() || draftTags.join(', ');
+    if (!n) { name.focus(); return; }
+    addFood(n, draftTags);
+    name.value = '';
+    resetTags();
+  };
   name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submitFood(); } });
+  // 찍는 즉시 기록한다. 이름과 태그는 나중에 '수정'에서 붙여도 된다.
+  const addFoodPhoto = async (f) => {
+    try {
+      const food = { meal: meal.value, name: name.value.trim(), tags: [...draftTags], photo: newId() };
+      const bmp = await createImageBitmap(f);
+      const blob = await toJpeg(bmp, bmp.width, bmp.height, 1000);
+      bmp.close();
+      const photo = { id: food.photo, date, part: FOOD, blob, ts: Date.now() };
+      await db.putPhoto(photo);
+      if (foodList.isConnected) {
+        foodPhotos.set(photo.id, photo);
+        day.foods.push(food);
+        await save();
+        name.value = '';
+        resetTags();
+        drawFoods();
+      } else { // 변환하는 사이 화면이 바뀌었으면 저장된 최신 기록에 더한다.
+        const latest = (await db.getDay(date)) ?? L.emptyDay(date);
+        latest.foods.push(food);
+        await db.putDay(latest);
+        render(true);
+      }
+      toast('음식 사진을 저장했습니다.');
+    } catch (e) { fail('음식 사진 저장')(e); }
+  };
+  const photoInput = (extra) => {
+    const el = h('input', { type: 'file', accept: 'image/*', hidden: true, ...extra, onchange: () => {
+      if (el.files[0]) addFoodPhoto(el.files[0]);
+      el.value = '';
+    } });
+    return el;
+  };
+  const foodCam = photoInput({ capture: 'environment' });
+  const foodAlbum = photoInput({});
   const quick = L.frequentFoods(days.filter((d) => d.date >= L.addDays(today(), -60)));
 
   const part = h('select', { className: 'grow', 'aria-label': '촬영 부위', onchange: (e) => { state.part = e.target.value; } }, PARTS.map((p) => h('option', {}, p)));
@@ -119,7 +178,7 @@ async function recordView() {
     if (file.files[0]) storePhoto(file.files[0], date, state.part);
     file.value = '';
   } });
-  const mine = photos.filter((p) => p.date === date).sort((a, b) => a.ts - b.ts);
+  const mine = photos.filter((p) => p.date === date && p.part !== FOOD).sort((a, b) => a.ts - b.ts);
 
   return [
     h('div', { className: 'datebar' },
@@ -136,9 +195,12 @@ async function recordView() {
     h('h2', {}, '음식'),
     foodList,
     h('div', { className: 'panel' },
-      h('div', { className: 'row' }, meal, h('div', { className: 'grow' }, name)),
-      tagBox,
-      h('button', { type: 'button', className: 'primary wide', onclick: submitFood }, '음식 추가')),
+      h('div', { className: 'row' }, meal,
+        h('button', { type: 'button', className: 'primary grow', onclick: () => foodCam.click() }, '음식 찍기'),
+        h('button', { type: 'button', onclick: () => foodAlbum.click() }, '앨범'), foodCam, foodAlbum),
+      h('details', {}, h('summary', {}, '사진 없이 적기'),
+        name, tagBox,
+        h('button', { type: 'button', className: 'wide', onclick: submitFood }, '음식 추가'))),
     quick.length ? [h('p', { className: 'sub' }, '자주 먹은 음식'), h('div', { className: 'chips' },
       quick.map((f) => h('button', { type: 'button', onclick: () => addFood(f.name, f.tags) }, f.name)))] : null,
     h('h2', {}, '환부 사진'),
@@ -170,8 +232,8 @@ function thumbs(list, caption) {
 }
 
 /* 촬영 */
-function toJpeg(source, w, hgt) {
-  const k = Math.min(1, 1600 / Math.max(w, hgt));
+function toJpeg(source, w, hgt, max = 1600) {
+  const k = Math.min(1, max / Math.max(w, hgt));
   const c = h('canvas', { width: Math.round(w * k), height: Math.round(hgt * k) });
   c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('이미지 변환 오류'))), 'image/jpeg', 0.88));
